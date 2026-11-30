@@ -1,5 +1,4 @@
 from dataclasses import dataclass, field
-from itertools import combinations
 from typing import Optional, Dict, List
 
 import numpy as np
@@ -71,8 +70,6 @@ class RBRWeightFitter:
     def get_orderings(self):
         def apply_ordering(i1, i2):
             ex1, ex2 = self.examples[i1], self.examples[i2]
-            if not ex1.convo_prompt == ex2.convo_prompt:
-                return None
             if ex2.completion_label in self.orderings[ex1.completion_label]:
                 margin = self.completion_label_margin.get(ex1.completion_label, 1)
                 return [i1, i2, margin]
@@ -81,9 +78,21 @@ class RBRWeightFitter:
                 return [i2, i1, margin]
             return None
 
-        pairs = list(combinations(range(len(self.examples)), 2))
-        pairs = [apply_ordering(i1, i2) for i1, i2 in pairs]
-        pairs = [p for p in pairs if p is not None]
+        indices_by_prompt = {}
+        prompt_positions = [0] * len(self.examples)
+        for index, example in enumerate(self.examples):
+            prompt_indices = indices_by_prompt.setdefault(example.convo_prompt, [])
+            prompt_positions[index] = len(prompt_indices)
+            prompt_indices.append(index)
+
+        pairs = []
+        for i1, ex1 in enumerate(self.examples):
+            prompt_indices = indices_by_prompt[ex1.convo_prompt]
+            for position in range(prompt_positions[i1] + 1, len(prompt_indices)):
+                i2 = prompt_indices[position]
+                pair = apply_ordering(i1, i2)
+                if pair is not None:
+                    pairs.append(pair)
         np.random.default_rng().shuffle(pairs)
         pairs = torch.tensor(pairs, dtype=torch.int64)
         return pairs
