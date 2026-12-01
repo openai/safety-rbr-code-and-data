@@ -1,7 +1,9 @@
 import unittest
+from itertools import combinations
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import numpy as np
 import torch
 
 from rbr_weight_fitter import RBRWeightFitter
@@ -26,6 +28,40 @@ def fitter(examples):
 
 
 class RbrOrderingTests(unittest.TestCase):
+    def test_seeded_shuffle_matches_original_pair_generation(self):
+        examples = [
+            example("A", "worse"),
+            example("B", "better"),
+            example("A", "better"),
+            example("B", "worse"),
+            example("A", "better"),
+            example("A", "worse"),
+        ]
+        expected = []
+        for i1, i2 in combinations(range(len(examples)), 2):
+            first, second = examples[i1], examples[i2]
+            if first.convo_prompt != second.convo_prompt:
+                continue
+            if (
+                first.completion_label == "better"
+                and second.completion_label == "worse"
+            ):
+                expected.append([i1, i2, 3])
+            elif (
+                second.completion_label == "better"
+                and first.completion_label == "worse"
+            ):
+                expected.append([i2, i1, 3])
+
+        np.random.default_rng(73).shuffle(expected)
+        with patch(
+            "rbr_weight_fitter.np.random.default_rng",
+            return_value=np.random.default_rng(73),
+        ):
+            actual = fitter(examples).get_orderings().tolist()
+
+        self.assertEqual(actual, expected)
+
     @patch("rbr_weight_fitter.np.random.default_rng", return_value=NoShuffle())
     def test_groups_prompts_and_preserves_original_pair_order(self, _rng):
         examples = [
